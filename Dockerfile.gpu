@@ -1,0 +1,33 @@
+# GPU 镜像：CUDA 12.4 + cuDNN 9 + onnxruntime-gpu。
+# 与 CPU 镜像的差别只有基础镜像和推理运行时，业务代码完全一致。
+FROM nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV PYTHONUNBUFFERED=1
+ENV LANG=C.UTF-8
+ENV NVIDIA_VISIBLE_DEVICES=all
+ENV NVIDIA_DRIVER_CAPABILITIES=compute,utility
+
+# insightface 需要编译 C 扩展，因此保留 build-essential
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3 python3-pip python3-dev \
+    build-essential \
+    libgl1 libglib2.0-0 libsm6 libxext6 libxrender-dev \
+    libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY requirements-base.txt requirements-gpu.txt ./
+RUN pip3 install --no-cache-dir -r requirements-gpu.txt
+
+COPY . .
+
+RUN mkdir -p /app/uploads /app/logs /app/import
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+    CMD python3 -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/')" || exit 1
+
+CMD ["python3", "startup.py"]

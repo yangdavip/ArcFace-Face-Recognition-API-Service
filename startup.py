@@ -4,6 +4,8 @@ import sys
 import time
 from pathlib import Path
 
+BASE_DIR = Path(__file__).parent.resolve()
+
 # 中文日志颜色
 class Colors:
     GREEN = '\033[92m'
@@ -153,6 +155,49 @@ def init_database():
         log_error(f"数据库初始化异常: {str(e)}")
         return False
 
+def run_migrations():
+    """Apply Alembic migrations, adopting schemas created by create_all().
+
+    Existing deployments were initialised with init_db(); when the tables
+    exist but Alembic has never run, the schema is stamped as up to date
+    instead of trying to create the tables again.
+    """
+    log_step("执行数据库迁移...")
+
+    try:
+        from alembic import command
+        from alembic.config import Config
+        from sqlalchemy import create_engine, inspect
+        from database import DATABASE_URL
+    except ImportError:
+        log_warn("未安装 alembic，回退到 create_all（不会迁移已有表结构）")
+        return init_database()
+
+    try:
+        cfg = Config(str(BASE_DIR / "alembic.ini"))
+        cfg.set_main_option("script_location", str(BASE_DIR / "migrations"))
+        cfg.set_main_option("sqlalchemy.url", DATABASE_URL.replace("%", "%%"))
+
+        engine = create_engine(DATABASE_URL)
+        try:
+            with engine.connect() as conn:
+                tables = set(inspect(conn).get_table_names())
+        finally:
+            engine.dispose()
+
+        required = {"face_libraries", "face_members"}
+        if "alembic_version" not in tables and required.issubset(tables):
+            command.stamp(cfg, "head")
+            log_success("检测到旧版表结构，已标记为最新迁移版本")
+        else:
+            command.upgrade(cfg, "head")
+            log_success("数据库迁移完成")
+        return True
+    except Exception as e:
+        log_error(f"数据库迁移失败: {str(e)}")
+        return False
+
+
 def check_model_files():
     """检查模型文件"""
     log_step("检查人脸识别模型...")
@@ -171,6 +216,54 @@ def check_model_files():
         log_warn(f"模型检查警告: {str(e)}")
         return True
 
+def resolve_server_settings(database_url=None):
+    """Resolve host/port/workers/reload from environment, config.yaml and defaults.
+
+    Environment variables (HOST, PORT, WORKERS, RELOAD) win over config.yaml.
+    SQLite is always forced to a single worker to avoid lock contention, and
+    reload mode implies a single worker as well.
+    """
+    from config_loader import get_server_config
+
+    server_config = get_server_config() or {}
+    database_url = database_url or os.getenv("DATABASE_URL")
+
+    def _flag(value, default=False):
+        if value is None:
+            return default
+        if isinstance(value, bool):
+            return value
+        return str(value).strip().lower() in ("1", "true", "yes", "on")
+
+    host = os.environ.get("HOST") or server_config.get("host") or "0.0.0.0"
+    port = int(os.environ.get("PORT") or server_config.get("port") or 8000)
+
+    workers_raw = os.environ.get("WORKERS")
+    if workers_raw is None:
+        workers_raw = server_config.get("workers")
+    workers = int(workers_raw) if workers_raw not in (None, "") else None
+
+    is_sqlite = bool(database_url) and database_url.startswith("sqlite")
+    forced_single = False
+    if workers is None:
+        workers = 1 if is_sqlite else 4
+    elif is_sqlite and workers > 1:
+        forced_single = True
+        workers = 1
+
+    reload_enabled = _flag(os.environ.get("RELOAD"), _flag(server_config.get("reload"), False))
+    if reload_enabled:
+        workers = 1
+
+    return {
+        "host": host,
+        "port": port,
+        "workers": workers,
+        "reload": reload_enabled,
+        "sqlite_forced_single": forced_single,
+    }
+
+
 def start_server():
     """启动服务"""
     log_step("启动 FastAPI 服务...")
@@ -179,24 +272,25 @@ def start_server():
 
     import uvicorn
     
-    workers = 1
-    if DATABASE_URL and not DATABASE_URL.startswith("sqlite"):
-        workers = 4
-    else:
+    settings = resolve_server_settings(DATABASE_URL)
+    workers = settings["workers"]
+    if settings["sqlite_forced_single"]:
         log_warn("SQLite 模式 — 强制 workers=1 避免数据库锁冲突。生产环境建议使用 PostgreSQL。")
     
     log_success("服务启动成功!")
     log_info("=" * 50)
     log_info(f"Workers: {workers}")
-    log_info("API 文档: http://localhost:8000/docs")
-    log_info("ReDoc:    http://localhost:8000/redoc")
+    log_info(f"监听地址: {settings['host']}:{settings['port']}")
+    log_info(f"API 文档: http://localhost:{settings['port']}/docs")
+    log_info(f"ReDoc:    http://localhost:{settings['port']}/redoc")
     log_info("=" * 50)
     
     uvicorn.run(
         "main:app",
-        host="0.0.0.0",
-        port=8000,
+        host=settings["host"],
+        port=settings["port"],
         workers=workers,
+        reload=settings["reload"],
         log_level="info"
     )
 
@@ -227,8 +321,8 @@ def main():
     if not wait_for_database():
         sys.exit(1)
     
-    # 初始化数据库
-    if not init_database():
+    # 数据库迁移（Alembic）
+    if not run_migrations():
         sys.exit(1)
     
     # 检查模型

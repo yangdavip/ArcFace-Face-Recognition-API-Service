@@ -4,13 +4,9 @@ from typing import List, Dict, Tuple
 from insightface.app import FaceAnalysis
 import onnxruntime
 import asyncio
+import threading
 from concurrent.futures import ThreadPoolExecutor
-from config_loader import get_threshold_config
-
-_inference_executor = ThreadPoolExecutor(max_workers=4)
-from concurrent.futures import ThreadPoolExecutor
-import asyncio
-
+from config_loader import get_model_config, resolve_cosine_threshold
 
 _inference_executor = ThreadPoolExecutor(max_workers=4)
 
@@ -28,13 +24,39 @@ def get_device_id():
 
 
 class FaceService:
-    def __init__(self, model_name='buffalo_l', providers=None, ctx_id=None):
+    def __init__(self, model_name=None, providers=None, ctx_id=None, det_size=None, allowed_modules=None):
+        model_config = get_model_config() or {}
+
+        if model_name is None:
+            model_name = model_config.get("name", "buffalo_l")
+        if det_size is None:
+            det_size = model_config.get("det_size", (640, 640))
+        if allowed_modules is None:
+            allowed_modules = model_config.get("allowed_modules", ["detection", "recognition"])
         if providers is None:
             providers = get_providers()
         if ctx_id is None:
             ctx_id = get_device_id()
-        self.app = FaceAnalysis(name=model_name, providers=providers)
-        self.app.prepare(ctx_id=ctx_id, det_size=(640, 640))
+
+        det_size = tuple(det_size)
+        if len(det_size) != 2:
+            raise ValueError(f"model.det_size must contain exactly 2 values, got {det_size}")
+
+        allowed_modules = list(allowed_modules) if allowed_modules else None
+
+        self.model_name = model_name
+        self.det_size = det_size
+        self.allowed_modules = allowed_modules
+
+        analysis_kwargs = {"name": model_name, "providers": providers}
+        if allowed_modules:
+            # Only detection + recognition are loaded: the genderage and
+            # landmark models are never returned by the API but still cost
+            # memory and inference time.
+            analysis_kwargs["allowed_modules"] = allowed_modules
+
+        self.app = FaceAnalysis(**analysis_kwargs)
+        self.app.prepare(ctx_id=ctx_id, det_size=det_size)
     
     def _read_image(self, image_input: str | bytes | np.ndarray) -> np.ndarray:
         """Read image from file path, bytes, or numpy array."""
@@ -108,7 +130,7 @@ class FaceService:
     
     def search_faces(self, query_embedding: np.ndarray, embeddings_matrix: np.ndarray, member_ids: List, names: List[str], top_k: int = 10, threshold: float = None) -> List[Dict]:
         if threshold is None:
-            threshold = get_threshold_config().get("cosine_similarity", 0.5)
+            threshold = resolve_cosine_threshold()
         
         if embeddings_matrix.shape[0] == 0:
             return []
@@ -138,20 +160,25 @@ class FaceService:
         ]
     
     def compare_faces(self, img1_input: str | bytes | np.ndarray, img2_input: str | bytes | np.ndarray) -> Dict:
-        threshold_config = get_threshold_config()
-        default_threshold = threshold_config.get("cosine_similarity", 0.5)
+        default_threshold = resolve_cosine_threshold()
         
         emb1, _ = self.extract_embedding(img1_input)
         emb2, _ = self.extract_embedding(img2_input)
         
-        cosine_sim = np.dot(emb1, emb2) / (np.linalg.norm(emb1) * np.linalg.norm(emb2))
-        euclidean_dist = np.linalg.norm(emb1 - emb2)
+        norm1 = float(np.linalg.norm(emb1))
+        norm2 = float(np.linalg.norm(emb2))
+        if norm1 == 0 or norm2 == 0:
+            raise ValueError("Zero-norm embedding cannot be compared")
+
+        cosine_sim = float(np.dot(emb1, emb2) / (norm1 * norm2))
+        euclidean_dist = float(np.linalg.norm(emb1 - emb2))
         
         return {
             'cosine_similarity': float(cosine_sim),
             'similarity_percent': float((cosine_sim + 1) / 2 * 100),
             'euclidean_distance': float(euclidean_dist),
-            'is_same': cosine_sim > default_threshold,
+            # Same boundary rule as search_faces (>=) so both agree at the threshold.
+            'is_same': bool(cosine_sim >= default_threshold),
             'threshold': default_threshold
         }
 
@@ -174,19 +201,35 @@ class FaceService:
 
 
 class _LazyFaceService:
-    _instance = None
-    _init_failed = None
+    """Defers model loading until the first request.
+
+    The previous version cached the first failure forever, so a transient
+    problem (model file not downloaded yet, GPU not ready) permanently broke
+    every later request until the process was restarted. Initialisation is now
+    guarded by a lock and retried on the next call after a failure.
+    """
+
+    def __init__(self):
+        self._instance = None
+        self._lock = threading.Lock()
 
     def __getattr__(self, name):
-        if self._init_failed:
-            raise RuntimeError(f"FaceService initialization failed: {self._init_failed}")
+        # __getattr__ only runs for attributes that are not found normally, so
+        # _instance/_lock (set in __init__) never recurse through here.
+        if name.startswith("_"):
+            raise AttributeError(name)
+        return getattr(self._get_instance(), name)
+
+    def _get_instance(self):
         if self._instance is None:
-            try:
-                self._instance = FaceService()
-            except Exception as e:
-                self._init_failed = e
-                raise RuntimeError(f"FaceService initialization failed: {e}")
-        return getattr(self._instance, name)
+            with self._lock:
+                if self._instance is None:
+                    try:
+                        self._instance = FaceService()
+                    except Exception as e:
+                        # Deliberately not cached: the next call retries.
+                        raise RuntimeError(f"FaceService initialization failed: {e}") from e
+        return self._instance
 
 
 face_service = _LazyFaceService()

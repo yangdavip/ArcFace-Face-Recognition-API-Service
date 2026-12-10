@@ -9,14 +9,17 @@ services:
     environment:
       - DATABASE_URL=${DATABASE_URL:-sqlite:///./face_recognition.db}
       - PYTHONUNBUFFERED=1
-      - LANG=zh_CN.UTF-8
-      # GPU 支持：启用 NVIDIA GPU 运行时
-      - NVIDIA_VISIBLE_DEVICES=all
-      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
-    runtime: nvidia
+      - LANG=C.UTF-8
+      # 必填：未设置 API_KEY 时服务启动失败（AUTH_REQUIRED 默认为 true）
+      - API_KEY=${API_KEY}
+      # by-path 接口的导入白名单（容器内路径），默认为 /app/import
+      - IMPORT_DIRS=/app/import
+      # 可选：收敛 CORS 来源，逗号分隔
+      - CORS_ORIGINS=${CORS_ORIGINS:-*}
     volumes:
       - ./uploads:/app/uploads
       - ./logs:/app/logs
+      - ./import:/app/import
       - ./config.yaml:/app/config.yaml
     restart: unless-stopped
     healthcheck:

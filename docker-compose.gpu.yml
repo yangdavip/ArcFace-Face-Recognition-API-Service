@@ -1,0 +1,63 @@
+version: '3.8'
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.gpu
+    container_name: arcface-api
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=${DATABASE_URL:-sqlite:///./face_recognition.db}
+      - PYTHONUNBUFFERED=1
+      - LANG=C.UTF-8
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+      # 必填：未设置 API_KEY 时服务启动失败（AUTH_REQUIRED 默认为 true）
+      - API_KEY=${API_KEY}
+      # by-path 接口的导入白名单（容器内路径），默认为 /app/import
+      - IMPORT_DIRS=/app/import
+      # 可选：收敛 CORS 来源，逗号分隔
+      - CORS_ORIGINS=${CORS_ORIGINS:-*}
+    # 镜像基于 nvidia/cuda + onnxruntime-gpu；宿主机需要 NVIDIA 驱动与 nvidia-container-toolkit
+    runtime: nvidia
+    volumes:
+      - ./uploads:/app/uploads
+      - ./logs:/app/logs
+      - ./import:/app/import
+      - ./config.yaml:/app/config.yaml
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; r=urllib.request.urlopen('http://localhost:8000/'); exit(0) if r.status==200 else exit(1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    networks:
+      - arcface-network
+
+  db:
+    image: postgres:15
+    container_name: arcface-db
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=face_recognition
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - arcface-network
+
+networks:
+  arcface-network:
+    driver: bridge
+
+volumes:
+  pgdata:

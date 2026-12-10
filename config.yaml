@@ -8,7 +8,7 @@ database:
   type: sqlite
   url: sqlite:///./face_recognition.db
 
-# Server Configuration
+# Server Configuration（由 startup.py 读取；HOST / PORT / WORKERS / RELOAD 环境变量优先）
 server:
   host: 0.0.0.0
   port: 8000
@@ -19,13 +19,23 @@ server:
 model:
   name: buffalo_l
   det_size: [640, 640]
+  # 只加载需要的子模型：detection 提供 bbox/关键点，recognition 提供特征向量。
+  # 删除该键或设为空列表则加载 buffalo_l 的全部模型（genderage、landmark 等），更慢更占内存。
+  allowed_modules: [detection, recognition]
 
 # Threshold Configuration (判定阈值)
+# search 与 compare 共用同一阈值，>= 该值判定为同一人。
+# 请求显式传入 threshold（余弦）或 threshold_percent（百分比）时覆盖此配置。
 threshold:
-  cosine_similarity: 0.5      # 余弦相似度阈值，>此值判定为同一人
-  similarity_percent: 75     # 相似度百分比阈值，>此值判定为同一人
+  cosine_similarity: 0.5      # 余弦相似度阈值（主阈值）
+  similarity_percent: 75     # 仅当 cosine_similarity 缺失时使用，按 cos = percent/100*2-1 换算
+
+# Search Configuration
+search:
+  batch_size: 1000   # 1:N 搜索每次从数据库读取的成员数；可用环境变量 SEARCH_BATCH_SIZE 覆盖
 
 # Upload Configuration
 upload:
   max_file_size: 10485760  # 10MB
   allowed_extensions: [jpg, jpeg, png, bmp]
+  import_dirs: [import]   # by-path 接口允许读取的目录（相对项目根目录），可用 IMPORT_DIRS 覆盖

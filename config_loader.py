@@ -57,3 +57,46 @@ def get_threshold_config():
         "cosine_similarity": 0.5,
         "similarity_percent": 75
     })
+
+
+def get_search_config():
+    return _get_config().get("search", {})
+
+
+DEFAULT_COSINE_THRESHOLD = 0.5
+
+
+def percent_to_cosine(percent: float) -> float:
+    """Convert a 0-100 similarity percentage into the equivalent cosine value."""
+    return float(percent) / 100 * 2 - 1
+
+
+def cosine_to_percent(cosine: float) -> float:
+    """Convert a cosine similarity into the 0-100 percentage scale."""
+    return (float(cosine) + 1) / 2 * 100
+
+
+def resolve_cosine_threshold(threshold=None, threshold_percent=None) -> float:
+    """Resolve the cosine threshold shared by search and compare.
+
+    Explicit arguments win. Otherwise threshold.cosine_similarity from
+    config.yaml is used, falling back to threshold.similarity_percent and
+    finally DEFAULT_COSINE_THRESHOLD. Passing both arguments is a client
+    error and raises ValueError.
+    """
+    if threshold is not None and threshold_percent is not None:
+        raise ValueError("Provide either threshold or threshold_percent, not both")
+
+    if threshold is not None:
+        return float(threshold)
+    if threshold_percent is not None:
+        return percent_to_cosine(threshold_percent)
+
+    threshold_config = get_threshold_config() or {}
+    cosine = threshold_config.get("cosine_similarity")
+    if cosine is not None:
+        return float(cosine)
+    percent = threshold_config.get("similarity_percent")
+    if percent is not None:
+        return percent_to_cosine(percent)
+    return DEFAULT_COSINE_THRESHOLD
