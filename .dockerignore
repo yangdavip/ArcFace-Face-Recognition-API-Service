@@ -1,26 +1,35 @@
 # Secrets
 .env
+.env.*
+!.env.example
 
-# Source control
+# Source control / CI
 .git
 .gitignore
+.github
 
-# Python cache
+# Python caches & local environments (never copy host venv into Linux image)
 __pycache__/
-*.pyc
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+venv/
+.venv/
 
-# Local database
+# Local runtime data (persisted via volumes at runtime)
 *.db
-
-# Uploaded files (bind-mounted at runtime)
+*.db-*
+data/
 uploads/
-
-# Logs (bind-mounted at runtime)
+import/
 logs/
 
-# Test data
+# Test data & tests
 test_images/
+tests/
 arcface-v1.tar
+*.tar
 
 # macOS artifacts
 .DS_Store

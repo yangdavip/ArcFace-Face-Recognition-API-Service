@@ -1,10 +1,12 @@
-# 测试依赖（不含模型与 GPU 依赖，tests/stubs.py 会替换 cv2 / insightface / onnxruntime）
-fastapi>=0.104.0
-sqlalchemy>=2.0.0
-pydantic>=2.0.0
-pyyaml>=6.0.0
-alembic>=1.13.0
-python-multipart>=0.0.6
-numpy>=1.24.0
-pytest>=8.0.0
-httpx>=0.27.0
+# 测试依赖（不含模型与 GPU 推理栈；无 cv2 时 tests/stubs.py 用 Pillow 做真实像素解码，同时 stub insightface / onnxruntime）
+fastapi>=0.104.0,<0.200
+sqlalchemy>=2.0.0,<2.2
+pydantic>=2.0.0,<3.0
+pyyaml>=6.0.0,<7.0
+alembic>=1.13.0,<2.0
+python-multipart>=0.0.6,<1.0
+numpy>=1.24.0,<3.0
+Pillow>=10.0.0,<13.0
+pytest>=8.0.0,<10.0
+httpx>=0.27.0,<1.0
+ruff>=0.6.0,<1.0

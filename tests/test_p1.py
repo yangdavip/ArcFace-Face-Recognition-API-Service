@@ -303,7 +303,7 @@ class TestSearchRoutes:
         lib = self._library(client)
         r = client.post("/api/search/json", json={"library_id": lib["id"], "image": b64(JPEG), "threshold": 1.5})
 
-        assert r.status_code == 422
+        assert r.status_code == 400
 
     def test_form_search_validates_before_inference(self, client):
         lib = self._library(client)
@@ -448,8 +448,40 @@ class TestStartupMigrations:
         finally:
             engine.dispose()
 
-    def test_run_migrations_stamps_legacy_schema(self, tmp_path, monkeypatch):
+    def test_run_migrations_stamps_and_upgrades_legacy_schema(self, tmp_path, monkeypatch):
         url = f"sqlite:///{tmp_path / 'legacy.db'}"
+        engine = create_engine(url)
+        with engine.begin() as conn:
+            conn.exec_driver_sql(
+                "CREATE TABLE face_libraries (id INTEGER PRIMARY KEY, name VARCHAR(100) NOT NULL UNIQUE, "
+                "description TEXT, created_at DATETIME, updated_at DATETIME)"
+            )
+            conn.exec_driver_sql(
+                "CREATE TABLE face_members (id INTEGER PRIMARY KEY, record_id VARCHAR(36) NOT NULL, "
+                "library_id INTEGER NOT NULL REFERENCES face_libraries(id), name VARCHAR(100) NOT NULL, "
+                "embedding FLOAT NOT NULL, embedding_vector TEXT NOT NULL, image_path VARCHAR(500), "
+                "created_at DATETIME, updated_at DATETIME)"
+            )
+            conn.exec_driver_sql("INSERT INTO face_libraries (id, name) VALUES (1, 'legacy')")
+        engine.dispose()
+
+        monkeypatch.setattr(database, "DATABASE_URL", url)
+        assert startup.run_migrations() is True
+
+        engine = create_engine(url)
+        try:
+            insp = inspect(engine)
+            with engine.connect() as conn:
+                version = conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar()
+                cols = {c["name"] for c in insp.get_columns("face_members")}
+                assert version == "0002_hardening"
+                assert "embedding" not in cols
+                assert "embedding_vector" in cols
+        finally:
+            engine.dispose()
+
+    def test_run_migrations_stamps_current_shape_schema_to_head(self, tmp_path, monkeypatch):
+        url = f"sqlite:///{tmp_path / 'current_unstamped.db'}"
         engine = create_engine(url)
         database.Base.metadata.create_all(bind=engine)
         engine.dispose()
@@ -463,7 +495,7 @@ class TestStartupMigrations:
                 version = conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar()
         finally:
             engine.dispose()
-        assert version == "0001_initial"
+        assert version == "0002_hardening"
 
 
 class TestServerSettings:

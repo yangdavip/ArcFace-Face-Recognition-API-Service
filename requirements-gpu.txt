@@ -1,3 +1,4 @@
-# GPU 版推理运行时（Dockerfile.gpu，需要 CUDA 12.x + cuDNN 9 与 NVIDIA 驱动）
+# GPU 版推理运行时（Dockerfile.gpu，基础镜像 CUDA 12.4 + cuDNN 9）
+# onnxruntime-gpu 1.19–1.20 与 CUDA 12.4 / cuDNN 9 匹配；不盲目追新以免 CUDA/cuDNN ABI 不匹配而静默回退 CPU
 -r requirements-base.txt
-onnxruntime-gpu>=1.19.0
+onnxruntime-gpu>=1.19.0,<1.21

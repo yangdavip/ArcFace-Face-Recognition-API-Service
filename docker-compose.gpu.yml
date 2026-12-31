@@ -1,35 +1,42 @@
-version: '3.8'
-
 services:
   api:
     build:
       context: .
       dockerfile: Dockerfile.gpu
-    container_name: arcface-api
     ports:
-      - "8000:8000"
+      - "${PORT:-8000}:${PORT:-8000}"
     environment:
-      - DATABASE_URL=${DATABASE_URL:-sqlite:///./face_recognition.db}
+      - DATABASE_URL=${DATABASE_URL:-sqlite:////app/data/face_recognition.db}
       - PYTHONUNBUFFERED=1
       - LANG=C.UTF-8
+      - PORT=${PORT:-8000}
       - NVIDIA_VISIBLE_DEVICES=all
       - NVIDIA_DRIVER_CAPABILITIES=compute,utility
       # 必填：未设置 API_KEY 时服务启动失败（AUTH_REQUIRED 默认为 true）
-      - API_KEY=${API_KEY}
-      # by-path 接口的导入白名单（容器内路径），默认为 /app/import
-      - IMPORT_DIRS=/app/import
-      # 可选：收敛 CORS 来源，逗号分隔
+      - API_KEY=${API_KEY:-}
+      - AUTH_REQUIRED=${AUTH_REQUIRED:-true}
+      - IMPORT_DIRS=${IMPORT_DIRS:-/app/import}
       - CORS_ORIGINS=${CORS_ORIGINS:-*}
+      - RATE_LIMIT_PER_MINUTE=${RATE_LIMIT_PER_MINUTE:-120}
     # 镜像基于 nvidia/cuda + onnxruntime-gpu；宿主机需要 NVIDIA 驱动与 nvidia-container-toolkit
-    runtime: nvidia
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: ["gpu"]
     volumes:
-      - ./uploads:/app/uploads
-      - ./logs:/app/logs
-      - ./import:/app/import
-      - ./config.yaml:/app/config.yaml
+      - uploads:/app/uploads
+      - logs:/app/logs
+      - appdata:/app/data
+      - models:/app/.insightface
+      - ./import:/app/import:ro
+      - ./config.yaml:/app/config.yaml:ro
     restart: unless-stopped
+    # GPU 镜像基于 Ubuntu 22.04（只有 python3，无 python 命令）
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; r=urllib.request.urlopen('http://localhost:8000/'); exit(0) if r.status==200 else exit(1)"]
+      test: ["CMD", "python3", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('PORT', '8000') + '/health', timeout=5).read()"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -38,17 +45,17 @@ services:
       - arcface-network
 
   db:
+    profiles: ["postgres"]
     image: postgres:15
-    container_name: arcface-db
     environment:
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=postgres
-      - POSTGRES_DB=face_recognition
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+      - POSTGRES_DB=${POSTGRES_DB:-face_recognition}
     volumes:
       - pgdata:/var/lib/postgresql/data
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-postgres} -d $${POSTGRES_DB:-face_recognition}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -60,4 +67,8 @@ networks:
     driver: bridge
 
 volumes:
+  uploads:
+  logs:
+  appdata:
+  models:
   pgdata:

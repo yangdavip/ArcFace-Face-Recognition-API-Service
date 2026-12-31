@@ -12,8 +12,14 @@ database:
 server:
   host: 0.0.0.0
   port: 8000
-  workers: 4
+  # 默认 1 个 worker：
+  #   - SQLite 始终强制单 worker（避免写锁冲突）
+  #   - PostgreSQL 下多 worker 可行，但每个 worker 都会加载一份完整模型到内存/显存，
+  #     且 RATE_LIMIT_PER_MINUTE 是进程内计数（N 个 worker 实际额度为 N 倍）。
+  workers: 1
   reload: false
+  # 交互式文档 (/docs, /redoc, /openapi.json) 开关；生产环境可设为 false（ENABLE_DOCS 环境变量优先）
+  docs: true
 
 # Face Recognition Model
 model:

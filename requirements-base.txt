@@ -1,13 +1,17 @@
 # 基础依赖（CPU 与 GPU 镜像共用，不含推理运行时）
-insightface>=0.7.3
-opencv-python>=4.8.0
-numpy>=1.24.0
-Pillow>=10.0.0
-fastapi>=0.104.0
-uvicorn>=0.24.0
-sqlalchemy>=2.0.0
-alembic>=1.13.0
-python-multipart>=0.0.6
-pydantic>=2.0.0
-pyyaml>=6.0.0
-psycopg2-binary>=2.9.0
+# 版本约束说明：
+# - insightface 固定 0.7.3（无上限时 PyPI 会跳到 2.x 新主版本，API 未经验证；0.7.3 为 sdist 需用 Cython<3 + numpy<2 编译）
+# - numpy <2：与按 numpy 1.x 编译的 insightface 0.7.3 C 扩展保持 ABI 一致（运行时换 numpy 2 会触发二进制不兼容）
+# - opencv-python <5：固定使用 OpenCV 4 LTS API（无上限会拉到 OpenCV 5）
+insightface==0.7.3
+opencv-python>=4.8.0,<5.0
+numpy>=1.24.0,<2.0
+Pillow>=10.0.0,<13.0
+fastapi>=0.104.0,<0.200
+uvicorn>=0.24.0,<1.0
+sqlalchemy>=2.0.0,<2.2
+alembic>=1.13.0,<2.0
+python-multipart>=0.0.6,<1.0
+pydantic>=2.0.0,<3.0
+pyyaml>=6.0.0,<7.0
+psycopg2-binary>=2.9.0,<3.0

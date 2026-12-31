@@ -1,3 +1,4 @@
 # CPU 版推理运行时（默认镜像 / Dockerfile）
+# onnxruntime 上限 <1.21 与 numpy 1.x ABI 兼容，避免无上限升级引入未验证版本
 -r requirements-base.txt
-onnxruntime>=1.15.0
+onnxruntime>=1.17.0,<1.21
