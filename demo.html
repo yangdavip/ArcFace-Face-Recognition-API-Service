@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ArcFace 人脸识别 API 演示</title>
+<style>
+  :root {
+    --bg: #f4f6fa; --card: #ffffff; --border: #e2e7ef; --text: #1c2333;
+    --muted: #67718a; --accent: #3b6ef5; --accent-soft: #eaf0ff;
+    --ok: #16a34a; --err: #dc2626; --warn: #d97706;
+    --radius: 12px; --shadow: 0 1px 3px rgba(20,30,60,.08), 0 4px 16px rgba(20,30,60,.06);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+         background: var(--bg); color: var(--text); font-size: 14px; }
+  header { background: linear-gradient(135deg, #1e2a4a, #3b6ef5); color: #fff; padding: 18px 28px;
+           display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  header .sub { font-size: 12px; opacity: .85; }
+  .conn { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .conn input { background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.3); color: #fff;
+                border-radius: 8px; padding: 6px 10px; font-size: 13px; width: 210px; }
+  .conn input::placeholder { color: rgba(255,255,255,.6); }
+  .conn .dot { width: 10px; height: 10px; border-radius: 50%; background: #9aa4bd; }
+  .conn .dot.ok { background: #4ade80; box-shadow: 0 0 6px #4ade80; }
+  .conn .dot.err { background: #f87171; }
+  .conn button { background: rgba(255,255,255,.2); border: 1px solid rgba(255,255,255,.35); color: #fff;
+                 border-radius: 8px; padding: 6px 12px; cursor: pointer; font-size: 13px; }
+  .conn button:hover { background: rgba(255,255,255,.3); }
+
+  .layout { display: flex; min-height: calc(100vh - 64px); }
+  nav { width: 190px; background: var(--card); border-right: 1px solid var(--border); padding: 14px 10px; }
+  nav button { display: block; width: 100%; text-align: left; background: none; border: none; padding: 10px 14px;
+               border-radius: 10px; cursor: pointer; font-size: 14px; color: var(--muted); margin-bottom: 4px; }
+  nav button.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  nav button:hover { background: var(--accent-soft); }
+
+  main { flex: 1; padding: 22px 28px; max-width: 1100px; }
+  .view { display: none; }
+  .view.active { display: block; }
+  h2 { font-size: 17px; margin: 0 0 4px; }
+  .hint { color: var(--muted); font-size: 12.5px; margin-bottom: 16px; }
+
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+          box-shadow: var(--shadow); padding: 18px; margin-bottom: 18px; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field label { font-size: 12px; color: var(--muted); font-weight: 600; }
+  input[type=text], input[type=number], input[type=password], select, textarea {
+    border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13.5px;
+    background: #fff; color: var(--text); min-width: 160px; }
+  input:focus, select:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+  button.btn { background: var(--accent); color: #fff; border: none; border-radius: 8px;
+               padding: 9px 18px; font-size: 13.5px; cursor: pointer; font-weight: 600; }
+  button.btn:hover { filter: brightness(1.08); }
+  button.btn:disabled { opacity: .5; cursor: not-allowed; }
+  button.btn.ghost { background: #fff; color: var(--text); border: 1px solid var(--border); font-weight: 500; }
+  button.btn.ghost:hover { border-color: var(--accent); color: var(--accent); }
+  button.btn.danger { background: #fff; color: var(--err); border: 1px solid #fecaca; font-weight: 500; }
+  button.btn.danger:hover { background: #fef2f2; }
+
+  .drop { border: 2px dashed var(--border); border-radius: var(--radius); padding: 18px; text-align: center;
+          color: var(--muted); cursor: pointer; transition: .15s; font-size: 13px; }
+  .drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+  .imgprev { max-width: 180px; max-height: 140px; border-radius: 8px; border: 1px solid var(--border);
+             display: block; margin: 10px auto 0; }
+
+  .libs, .members, .results { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+  .libcard, .mcard { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+                     padding: 14px; box-shadow: var(--shadow); }
+  .libcard.current { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+  .libcard h3, .mcard h3 { margin: 0 0 4px; font-size: 14.5px; }
+  .meta { color: var(--muted); font-size: 12px; margin-bottom: 10px; word-break: break-all; }
+  .libcard .actions, .mcard .actions { display: flex; gap: 6px; margin-top: 8px; }
+  .libcard .actions button, .mcard .actions button { flex: 1; padding: 6px; font-size: 12.5px; border-radius: 7px; }
+  .mcard img { width: 100%; height: 140px; object-fit: cover; border-radius: 8px; background: #eef1f7; }
+
+  .rrow { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--border);
+          border-radius: 10px; margin-bottom: 8px; background: var(--card); }
+  .rrow img { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; background: #eef1f7; }
+  .rrow .info { flex: 1; min-width: 0; }
+  .rrow .name { font-weight: 600; font-size: 14px; }
+  .rrow .mid { color: var(--muted); font-size: 12px; }
+  .bar { height: 8px; background: #e8ecf4; border-radius: 4px; overflow: hidden; margin-top: 6px; }
+  .bar > i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), #7c9bff); border-radius: 4px; }
+  .pct { font-weight: 700; color: var(--accent); min-width: 64px; text-align: right; }
+  .badge { display: inline-block; padding: 3px 10px; border-radius: 20px; font-size: 12.5px; font-weight: 700; }
+  .badge.same { background: #dcfce7; color: var(--ok); }
+  .badge.diff { background: #fee2e2; color: var(--err); }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; font-size: 13.5px; margin-top: 10px; }
+  .kv .k { color: var(--muted); }
+  pre.json { background: #0f172a; color: #c9d6f2; border-radius: 10px; padding: 14px; font-size: 12px;
+             overflow: auto; max-height: 340px; }
+
+  #banner { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 99;
+            padding: 10px 18px; border-radius: 10px; font-size: 13.5px; display: none; max-width: 80vw;
+            box-shadow: var(--shadow); }
+  #banner.ok { display: block; background: #dcfce7; color: var(--ok); border: 1px solid #bbf7d0; }
+  #banner.err { display: block; background: #fee2e2; color: var(--err); border: 1px solid #fecaca; }
+  #banner.info { display: block; background: var(--accent-soft); color: var(--accent); border: 1px solid #c7d7ff; }
+
+  #logbox { position: fixed; bottom: 0; left: 190px; right: 0; background: #0f172a; color: #9fb1d6;
+            font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 11.5px; padding: 8px 16px;
+            max-height: 118px; overflow: auto; border-top: 2px solid #1e2a4a; }
+  #logbox .l span.m { color: #7ee787; } #logbox .l span.s-ok { color: #7ee787; }
+  #logbox .l span.s-err { color: #ff7b72; } #logbox .l span.t { color: #79c0ff; }
+  .pager { display: flex; gap: 8px; align-items: center; margin-top: 12px; color: var(--muted); font-size: 13px; }
+  .empty { color: var(--muted); text-align: center; padding: 26px; border: 1px dashed var(--border);
+           border-radius: var(--radius); }
+  .cur-lib-tip { background: var(--accent-soft); color: var(--accent); padding: 8px 12px; border-radius: 8px;
+                 font-size: 13px; margin-bottom: 14px; }
+  @media (max-width: 760px) { nav { width: 100%; display: flex; overflow-x: auto; } .layout { flex-direction: column; }
+    #logbox { left: 0; } }
+</style>
+</head>
+<body>
+<div id="banner"></div>
+
+<header>
+  <div>
+    <h1>ArcFace 人脸识别 API 演示</h1>
+    <div class="sub">独立单文件页面 · 直接调用本项目 REST API · 支持双击打开（file://）</div>
+  </div>
+  <div class="conn">
+    <span class="dot" id="connDot"></span>
+    <input id="cfgBase" placeholder="API 地址，如 http://127.0.0.1:8010" style="width:230px">
+    <input id="cfgKey" type="password" placeholder="API Key（X-API-Key）" style="width:180px">
+    <button id="btnTest">测试连接</button>
+  </div>
+</header>
+
+<div class="layout">
+  <nav id="nav">
+    <button data-view="libs" class="active">📁 人脸库</button>
+    <button data-view="members">👥 成员注册</button>
+    <button data-view="search">🔍 1:N 检索</button>
+    <button data-view="compare">⇄ 1:1 比对</button>
+    <button data-view="detect">😀 人脸检测</button>
+    <button data-view="api">📜 API 速查</button>
+  </nav>
+
+  <main>
+    <!-- ============ 人脸库 ============ -->
+    <section class="view active" id="view-libs">
+      <h2>人脸库管理</h2>
+      <div class="hint">先创建一个人脸库（相当于一个独立的识别业务空间），后续注册、检索都发生在选中的库内。</div>
+      <div class="card">
+        <div class="row">
+          <div class="field"><label>库名称 *</label><input type="text" id="libName" placeholder="如：门禁白名单" style="min-width:200px"></div>
+          <div class="field"><label>描述（可选）</label><input type="text" id="libDesc" placeholder="用途说明" style="min-width:260px"></div>
+          <button class="btn" id="btnCreateLib">创建人脸库</button>
+          <button class="btn ghost" id="btnRefreshLibs">刷新列表</button>
+        </div>
+      </div>
+      <div class="libs" id="libList"></div>
+    </section>
+
+    <!-- ============ 成员 ============ -->
+    <section class="view" id="view-members">
+      <h2>成员注册与列表</h2>
+      <div class="hint">向当前人脸库注册人脸（每人一张正脸照效果最佳），或查看/删除已注册成员。</div>
+      <div class="cur-lib-tip" id="curLibTip"></div>
+      <div class="card">
+        <div class="row" style="align-items:flex-start">
+          <div class="field"><label>姓名 *</label><input type="text" id="memName" placeholder="成员姓名" style="min-width:160px"></div>
+          <div class="field">
+            <label>人脸照片 *</label>
+            <div class="drop" id="dropReg">点击选择或拖入照片<br><small>jpg / png / webp，单张人脸</small>
+              <input type="file" id="fileReg" accept="image/*" hidden>
+              <img class="imgprev" id="prevReg" hidden>
+            </div>
+          </div>
+          <button class="btn" id="btnRegister">注册成员</button>
+        </div>
+      </div>
+      <div class="members" id="memList"></div>
+      <div class="pager">
+        <button class="btn ghost" id="pgPrev">上一页</button>
+        <span id="pgInfo"></span>
+        <button class="btn ghost" id="pgNext">下一页</button>
+        <button class="btn ghost" id="btnRefreshMem">刷新</button>
+      </div>
+    </section>
+
+    <!-- ============ 检索 ============ -->
+    <section class="view" id="view-search">
+      <h2>1:N 人脸检索</h2>
+      <div class="hint">上传一张查询照片，在当前人脸库中找出最相似的 top_k 个成员。余弦相似度 ≥ 阈值才返回；留空阈值使用服务端默认值。</div>
+      <div class="cur-lib-tip" id="curLibTip2"></div>
+      <div class="card">
+        <div class="row" style="align-items:flex-start">
+          <div class="field">
+            <label>查询照片</label>
+            <div class="drop" id="dropSearch">点击选择或拖入照片
+              <input type="file" id="fileSearch" accept="image/*" hidden>
+              <img class="imgprev" id="prevSearch" hidden>
+            </div>
+          </div>
+          <div class="field"><label>top_k</label><input type="number" id="topK" value="5" min="1" max="50" style="width:90px"></div>
+          <div class="field"><label>阈值（0~1，可选）</label><input type="number" id="thrSearch" step="0.05" min="0" max="1" placeholder="默认" style="width:120px"></div>
+          <button class="btn" id="btnSearch">开始检索</button>
+        </div>
+      </div>
+      <div id="searchOut"></div>
+    </section>
+
+    <!-- ============ 比对 ============ -->
+    <section class="view" id="view-compare">
+      <h2>1:1 人脸比对</h2>
+      <div class="hint">判断两张照片是否为同一个人（不依赖人脸库）。</div>
+      <div class="card">
+        <div class="row" style="align-items:flex-start">
+          <div class="field">
+            <label>照片 A</label>
+            <div class="drop" id="dropCmp1">点击选择照片 A
+              <input type="file" id="fileCmp1" accept="image/*" hidden>
+              <img class="imgprev" id="prevCmp1" hidden>
+            </div>
+          </div>
+          <div class="field">
+            <label>照片 B</label>
+            <div class="drop" id="dropCmp2">点击选择照片 B
+              <input type="file" id="fileCmp2" accept="image/*" hidden>
+              <img class="imgprev" id="prevCmp2" hidden>
+            </div>
+          </div>
+          <div class="field"><label>阈值（可选）</label><input type="number" id="thrCmp" step="0.05" min="0" max="1" placeholder="默认" style="width:110px"></div>
+          <button class="btn" id="btnCompare">开始比对</button>
+        </div>
+      </div>
+      <div id="cmpOut"></div>
+    </section>
+
+    <!-- ============ 检测 ============ -->
+    <section class="view" id="view-detect">
+      <h2>人脸检测</h2>
+      <div class="hint">检测照片中的人脸数量与位置，不做识别。</div>
+      <div class="card">
+        <div class="row" style="align-items:flex-start">
+          <div class="field">
+            <label>照片</label>
+            <div class="drop" id="dropDet">点击选择或拖入照片
+              <input type="file" id="fileDet" accept="image/*" hidden>
+              <img class="imgprev" id="prevDet" hidden>
+            </div>
+          </div>
+          <button class="btn" id="btnDetect">开始检测</button>
+        </div>
+      </div>
+      <div id="detOut"></div>
+    </section>
+
+    <!-- ============ API 速查 ============ -->
+    <section class="view" id="view-api">
+      <h2>API 速查</h2>
+      <div class="hint">本页面调用的接口清单，鉴权方式：请求头 <b>X-API-Key</b>（服务端设置 AUTH_REQUIRED=false 时可省略）。</div>
+      <div class="card"><pre class="json" id="apiCheat" style="max-height:none"></pre></div>
+    </section>
+  </main>
+</div>
+
+<div id="logbox"></div>
+
+<script>
+"use strict";
+/* ================= 全局状态 ================= */
+const S = {
+  base: localStorage.getItem("dsh_demo_base") || "http://127.0.0.1:8010",
+  key: localStorage.getItem("dsh_demo_key") || "",
+  libs: [], curLib: Number(localStorage.getItem("dsh_demo_lib")) || null,
+  memPage: 1, memPageSize: 12, memTotal: 0,
+  files: { reg: null, search: null, cmp1: null, cmp2: null, det: null },
+  imgCache: new Map(),   // member_id -> objectURL
+};
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+
+/* ================= 日志与提示 ================= */
+function log(method, path, status, ms) {
+  const box = $("logbox"), l = document.createElement("div");
+  l.className = "l";
+  const cls = status >= 400 ? "s-err" : "s-ok";
+  l.innerHTML = `<span class="m">${esc(method)}</span> ${esc(path)} → <span class="${cls}">${status}</span> <span class="t">${ms}ms</span>`;
+  box.prepend(l);
+  while (box.children.length > 40) box.lastChild.remove();
+}
+let bannerTimer = null;
+function banner(msg, type) {
+  const b = $("banner");
+  b.className = type; b.textContent = msg;
+  clearTimeout(bannerTimer);
+  if (type !== "err") bannerTimer = setTimeout(() => { b.className = ""; }, 3200);
+}
+
+/* ================= API 封装 ================= */
+function cfgSave() {
+  S.base = $("cfgBase").value.trim().replace(/\/+$/, "");
+  S.key = $("cfgKey").value.trim();
+  localStorage.setItem("dsh_demo_base", S.base);
+  localStorage.setItem("dsh_demo_key", S.key);
+}
+async function api(method, path, body, opts = {}) {
+  const headers = {};
+  if (S.key) headers["X-API-Key"] = S.key;
+  let payload = body;
+  if (body && !(body instanceof FormData)) { headers["Content-Type"] = "application/json"; payload = JSON.stringify(body); }
+  const t0 = performance.now();
+  let res;
+  try {
+    res = await fetch(S.base + path, { method, headers, body: payload });
+  } catch (e) {
+    log(method, path, "NET", Math.round(performance.now() - t0));
+    throw new Error(`无法连接 ${S.base} —— 请确认服务已启动、地址正确，且浏览器未拦截混合内容（https 页面不能调 http 接口）`);
+  }
+  const ms = Math.round(performance.now() - t0);
+  log(method, path, res.status, ms);
+  if (!res.ok) {
+    let detail = res.statusText;
+    try { const j = await res.json(); if (j.detail) detail = typeof j.detail === "string" ? j.detail : JSON.stringify(j.detail); } catch (_) {}
+    const err = new Error(`HTTP ${res.status}: ${detail}`);
+    err.status = res.status;
+    throw err;
+  }
+  const ct = res.headers.get("content-type") || "";
+  return ct.includes("application/json") ? res.json() : res;
+}
+async function apiForm(method, path, fields) {
+  const fd = new FormData();
+  for (const [k, v] of Object.entries(fields)) if (v !== undefined && v !== null && v !== "") fd.append(k, v);
+  return api(method, path, fd);
+}
+
+/* ================= 连接 ================= */
+$("cfgBase").value = S.base; $("cfgKey").value = S.key;
+$("cfgBase").addEventListener("change", () => { cfgSave(); refreshAll(); });
+$("cfgKey").addEventListener("change", () => { cfgSave(); refreshAll(); });
+$("btnTest").addEventListener("click", async () => {
+  cfgSave();
+  try {
+    const j = await api("GET", "/health");
+    $("connDot").className = "dot ok";
+    banner("连接成功：" + JSON.stringify(j.data ?? j).slice(0, 120), "ok");
+  } catch (e) {
+    $("connDot").className = "dot err";
+    banner("连接失败：" + e.message, "err");
+  }
+});
+
+/* ================= 图片选择组件 ================= */
+function bindDrop(dropId, fileId, prevId, key) {
+  const drop = $(dropId), input = $(fileId), prev = $(prevId);
+  const setFile = f => {
+    if (!f) return;
+    if (!/^image\//.test(f.type)) { banner("请选择图片文件（jpg/png/webp）", "err"); return; }
+    S.files[key] = f;
+    prev.src = URL.createObjectURL(f); prev.hidden = false;
+    drop.firstChild.textContent = f.name + " ";
+  };
+  drop.addEventListener("click", e => { if (e.target.tagName !== "IMG") input.click(); });
+  input.addEventListener("change", () => setFile(input.files[0]));
+  drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
+  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+  drop.addEventListener("drop", e => {
+    e.preventDefault(); drop.classList.remove("over");
+    setFile(e.dataTransfer.files[0]);
+  });
+}
+bindDrop("dropReg", "fileReg", "prevReg", "reg");
+bindDrop("dropSearch", "fileSearch", "prevSearch", "search");
+bindDrop("dropCmp1", "fileCmp1", "prevCmp1", "cmp1");
+bindDrop("dropCmp2", "fileCmp2", "prevCmp2", "cmp2");
+bindDrop("dropDet", "fileDet", "prevDet", "det");
+
+/* ================= 导航 ================= */
+$("nav").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  document.querySelectorAll("#nav button").forEach(x => x.classList.toggle("active", x === b));
+  document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + b.dataset.view));
+  if (b.dataset.view === "members") loadMembers();
+  if (b.dataset.view === "libs") loadLibs();
+});
+
+/* ================= 人脸库 ================= */
+async function loadLibs() {
+  try {
+    S.libs = await api("GET", "/api/libraries");
+    if (!Array.isArray(S.libs)) S.libs = [];
+    if (S.curLib && !S.libs.some(l => l.id === S.curLib)) S.curLib = null;
+    if (!S.curLib && S.libs.length) setCurLib(S.libs[0].id, false);
+    renderLibs(); renderCurLibTips();
+  } catch (e) { banner("加载人脸库失败：" + e.message, "err"); }
+}
+function renderLibs() {
+  const box = $("libList");
+  if (!S.libs.length) { box.innerHTML = `<div class="empty" style="grid-column:1/-1">暂无人脸库，先在上方创建一个</div>`; return; }
+  box.innerHTML = S.libs.map(l => `
+    <div class="libcard ${l.id === S.curLib ? "current" : ""}">
+      <h3>${esc(l.name)}</h3>
+      <div class="meta">ID: ${l.id}${l.description ? " · " + esc(l.description) : ""}</div>
+      <div class="actions">
+        <button class="btn ${l.id === S.curLib ? "ghost" : ""}" onclick="setCurLib(${l.id}, true)">${l.id === S.curLib ? "✓ 当前库" : "设为当前"}</button>
+        <button class="btn danger" onclick="delLib(${l.id})">删除</button>
+      </div>
+    </div>`).join("");
+}
+window.setCurLib = (id, manual) => {
+  S.curLib = id;
+  localStorage.setItem("dsh_demo_lib", String(id));
+  renderLibs(); renderCurLibTips();
+  if (manual) banner("已选库 ID=" + id, "ok");
+};
+window.delLib = async id => {
+  if (!confirm(`确定删除人脸库 #${id}？库内所有成员及其照片将被一并删除！`)) return;
+  try { await api("DELETE", `/api/libraries/${id}`); banner("已删除", "ok"); loadLibs(); }
+  catch (e) { banner("删除失败：" + e.message, "err"); }
+};
+$("btnCreateLib").addEventListener("click", async () => {
+  const name = $("libName").value.trim();
+  if (!name) { banner("请填写库名称", "err"); return; }
+  try {
+    const lib = await api("POST", "/api/libraries", { name, description: $("libDesc").value.trim() || null });
+    $("libName").value = ""; $("libDesc").value = "";
+    banner(`人脸库「${lib.name}」创建成功（ID=${lib.id}）`, "ok");
+    await loadLibs(); setCurLib(lib.id, false);
+  } catch (e) { banner("创建失败：" + e.message, "err"); }
+});
+$("btnRefreshLibs").addEventListener("click", loadLibs);
+
+function renderCurLibTips() {
+  const cur = S.libs.find(l => l.id === S.curLib);
+  const txt = cur ? `当前人脸库：<b>${esc(cur.name)}</b>（ID=${cur.id}）` : "⚠ 尚未选择人脸库 —— 请先到「人脸库」页选择";
+  $("curLibTip").innerHTML = txt;
+  $("curLibTip2").innerHTML = txt;
+}
+
+/* ================= 成员 ================= */
+async function memberImageURL(m) {
+  const ck = m.id + ":" + (m.updated_at || "");
+  if (S.imgCache.has(ck)) return S.imgCache.get(ck);
+  try {
+    const res = await api("GET", m.image_url);
+    const url = URL.createObjectURL(await res.blob());
+    S.imgCache.set(ck, url);
+    return url;
+  } catch (_) { return null; }
+}
+async function loadMembers() {
+  if (!S.curLib) { $("memList").innerHTML = `<div class="empty" style="grid-column:1/-1">请先在「人脸库」页选择一个库</div>`; $("pgInfo").textContent = ""; return; }
+  try {
+    const j = await api("GET", `/api/libraries/${S.curLib}/members?page=${S.memPage}&page_size=${S.memPageSize}`);
+    S.memTotal = j.total;
+    $("pgInfo").textContent = `第 ${j.page} 页 / 共 ${Math.max(1, Math.ceil(j.total / j.page_size))} 页 · ${j.total} 人`;
+    const box = $("memList");
+    if (!j.items.length) { box.innerHTML = `<div class="empty" style="grid-column:1/-1">该库还没有成员</div>`; return; }
+    box.innerHTML = j.items.map(m => `
+      <div class="mcard">
+        <img data-mid="${m.id}" src="" alt="">
+        <h3 style="margin-top:8px">${esc(m.name)}</h3>
+        <div class="meta">ID: ${m.id} · record: ${esc(m.record_id)}</div>
+        <div class="actions"><button class="btn danger" onclick="delMem(${m.id}, '${esc(m.name)}')">删除</button></div>
+      </div>`).join("");
+    for (const m of j.items) {
+      const url = await memberImageURL(m);
+      const img = box.querySelector(`img[data-mid="${m.id}"]`);
+      if (img && url) img.src = url;
+      else if (img) img.alt = "图片加载失败";
+    }
+  } catch (e) { banner("加载成员失败：" + e.message, "err"); }
+}
+window.delMem = async (id, name) => {
+  if (!confirm(`确定删除成员「${name}」？`)) return;
+  try { await api("DELETE", `/api/libraries/${S.curLib}/members/${id}`); banner("已删除", "ok"); loadMembers(); }
+  catch (e) { banner("删除失败：" + e.message, "err"); }
+};
+$("btnRegister").addEventListener("click", async () => {
+  if (!S.curLib) { banner("请先选择人脸库", "err"); return; }
+  const name = $("memName").value.trim();
+  if (!name) { banner("请填写成员姓名", "err"); return; }
+  if (!S.files.reg) { banner("请选择人脸照片", "err"); return; }
+  $("btnRegister").disabled = true;
+  try {
+    const m = await apiForm("POST", `/api/libraries/${S.curLib}/members`, { name, file: S.files.reg });
+    const fi = m.face_info || {};
+    banner(`「${name}」注册成功（ID=${m.id}，检测置信度 ${fi.det_score != null ? Number(fi.det_score).toFixed(3) : "-"}）`, "ok");
+    $("memName").value = ""; S.files.reg = null; $("prevReg").hidden = true;
+    $("dropReg").firstChild.textContent = "点击选择或拖入照片 ";
+    loadMembers();
+  } catch (e) { banner("注册失败：" + e.message, "err"); }
+  finally { $("btnRegister").disabled = false; }
+});
+$("pgPrev").addEventListener("click", () => { if (S.memPage > 1) { S.memPage--; loadMembers(); } });
+$("pgNext").addEventListener("click", () => {
+  const maxPage = Math.max(1, Math.ceil(S.memTotal / S.memPageSize));
+  if (S.memPage < maxPage) { S.memPage++; loadMembers(); }
+});
+$("btnRefreshMem").addEventListener("click", loadMembers);
+
+/* ================= 1:N 检索 ================= */
+$("btnSearch").addEventListener("click", async () => {
+  if (!S.curLib) { banner("请先选择人脸库", "err"); return; }
+  if (!S.files.search) { banner("请选择查询照片", "err"); return; }
+  const fields = { library_id: S.curLib, file: S.files.search, top_k: $("topK").value || 10 };
+  if ($("thrSearch").value !== "") fields.threshold = $("thrSearch").value;
+  $("btnSearch").disabled = true;
+  $("searchOut").innerHTML = `<div class="empty">检索中……（CPU 推理约需数百毫秒）</div>`;
+  try {
+    const j = await apiForm("POST", "/api/search", fields);
+    renderSearch(j);
+  } catch (e) {
+    $("searchOut").innerHTML = `<div class="empty" style="color:var(--err)">检索失败：${esc(e.message)}</div>`;
+    banner("检索失败：" + e.message, "err");
+  } finally { $("btnSearch").disabled = false; }
+});
+async function renderSearch(j) {
+  const qfi = j.query_face || {};
+  let html = `<div class="card">
+    <div class="kv">
+      <span class="k">查询图人脸</span><span>${j.results.length ? "已检出（置信度 " + (qfi.det_score != null ? Number(qfi.det_score).toFixed(3) : "-") + "）" : "-"}</span>
+      <span class="k">生效阈值</span><span>${Number(j.threshold).toFixed(3)}（相似度 ${Number(j.threshold_percent).toFixed(1)}%）</span>
+      ${j.skipped_members ? `<span class="k">跳过异常成员</span><span>${j.skipped_members} 人（向量异常，已忽略）</span>` : ""}
+    </div></div>`;
+  if (!j.results.length) {
+    html += `<div class="empty">库中没有相似度 ≥ 阈值的成员 —— 未识别。可尝试降低阈值（如 0.4）或更换更清晰的查询照。</div>`;
+  } else {
+    html += `<div class="results" id="srchRows">` + j.results.map((r, i) => `
+      <div class="rrow">
+        <img data-mid="${r.member_id}" src="" alt="">
+        <div class="info">
+          <div class="name">#${i + 1} ${esc(r.name)}</div>
+          <div class="mid">member_id=${r.member_id} · 余弦 ${Number(r.similarity).toFixed(4)}</div>
+          <div class="bar"><i style="width:${Math.max(0, Math.min(100, Number(r.similarity_percent)))}%"></i></div>
+        </div>
+        <div class="pct">${Number(r.similarity_percent).toFixed(1)}%</div>
+      </div>`).join("") + `</div>`;
+    $("searchOut").innerHTML = html;
+    const box = $("srchRows");
+    for (const r of j.results) {
+      const m = { id: r.member_id, image_url: `/api/libraries/${S.curLib}/members/${r.member_id}/image`, updated_at: r.updated_at };
+      const url = await memberImageURL(m);
+      const img = box.querySelector(`img[data-mid="${r.member_id}"]`);
+      if (img && url) img.src = url;
+    }
+    return;
+  }
+  $("searchOut").innerHTML = html;
+}
+
+/* ================= 1:1 比对 ================= */
+$("btnCompare").addEventListener("click", async () => {
+  if (!S.files.cmp1 || !S.files.cmp2) { banner("请选择两张照片", "err"); return; }
+  const qs = $("thrCmp").value !== "" ? `?threshold=${$("thrCmp").value}` : "";
+  $("btnCompare").disabled = true;
+  $("cmpOut").innerHTML = `<div class="empty">比对中……</div>`;
+  try {
+    const j = await apiForm("POST", "/api/compare" + qs, { image1: S.files.cmp1, image2: S.files.cmp2 });
+    $("cmpOut").innerHTML = `<div class="card">
+      <div style="display:flex;align-items:center;gap:14px">
+        <span class="badge ${j.is_same ? "same" : "diff"}">${j.is_same ? "✓ 同一个人" : "✗ 不同人"}</span>
+        <span style="color:var(--muted);font-size:13px">判定阈值 ${Number(j.threshold).toFixed(3)}（${Number(j.threshold_percent).toFixed(1)}%）</span>
+      </div>
+      <div class="kv">
+        <span class="k">余弦相似度</span><span><b>${Number(j.cosine_similarity).toFixed(4)}</b>（${Number(j.similarity_percent).toFixed(1)}%）</span>
+        <span class="k">欧氏距离</span><span>${Number(j.euclidean_distance).toFixed(4)} <small style="color:var(--muted)">（0~2，越小越像）</small></span>
+      </div></div>`;
+  } catch (e) {
+    $("cmpOut").innerHTML = `<div class="empty" style="color:var(--err)">比对失败：${esc(e.message)}</div>`;
+    banner("比对失败：" + e.message, "err");
+  } finally { $("btnCompare").disabled = false; }
+});
+
+/* ================= 人脸检测 ================= */
+$("btnDetect").addEventListener("click", async () => {
+  if (!S.files.det) { banner("请选择照片", "err"); return; }
+  $("btnDetect").disabled = true;
+  $("detOut").innerHTML = `<div class="empty">检测中……</div>`;
+  try {
+    const j = await apiForm("POST", "/api/detect", { file: S.files.det });
+    $("detOut").innerHTML = `<div class="card">
+      <div style="font-size:15px">检出 <b>${j.count}</b> 张人脸</div>
+      <pre class="json" style="margin-top:10px">${esc(JSON.stringify(j.faces, null, 2))}</pre></div>`;
+  } catch (e) {
+    $("detOut").innerHTML = `<div class="empty" style="color:var(--err)">检测失败：${esc(e.message)}</div>`;
+  } finally { $("btnDetect").disabled = false; }
+});
+
+/* ================= API 速查 ================= */
+$("apiCheat").textContent =
+`POST /api/libraries                      {name, description?}                     创建人脸库
+GET  /api/libraries                                                               人脸库列表
+DELETE /api/libraries/{library_id}                                                删除库（级联成员）
+POST /api/libraries/{id}/members          multipart: name, file                    注册成员（multipart）
+POST /api/libraries/{id}/members/base64   {name, image(base64)}                    注册成员（base64）
+GET  /api/libraries/{id}/members?page=&page_size=                                  成员分页列表
+GET  /api/libraries/{id}/members/{member_id}/image                           成员原图（需鉴权）
+DELETE /api/libraries/{id}/members/{member_id}                                    删除成员
+POST /api/search                          multipart: library_id, file|image, top_k, threshold?  1:N 检索
+POST /api/search/json                     {library_id, image|file(base64), ...}    1:N 检索（JSON）
+POST /api/compare                         multipart: image1, image2, ?threshold=   1:1 比对
+POST /api/detect                          multipart: file                          人脸检测
+GET  /health                                                                       健康检查
+
+检索/比对返回: similarity(余弦 -1~1) · similarity_percent(映射到 0~100%) · threshold
+启动服务: cd ArcFaceDome_GPU && python startup.py   （或 uvicorn main:app --port 8010）
+跨域说明: 服务端默认 CORS_ORIGINS=*，本页面直接双击打开即可调用；生产环境建议在服务端收紧 CORS 与 API Key。`;
+
+/* ================= 初始化 ================= */
+async function refreshAll() {
+  $("connDot").className = "dot";
+  await loadLibs();
+  loadMembers();
+}
+refreshAll();
+</script>
+</body>
+</html>
